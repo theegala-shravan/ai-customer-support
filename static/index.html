@@ -1,0 +1,217 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Customer Support</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 25px;
+}
+.container {
+    max-width: 650px;
+    margin: auto;
+    background: white;
+    padding: 25px;
+    border-radius: 16px;
+}
+h1 { color: #242424; }
+#chat {
+    height: 350px;
+    overflow-y: auto;
+    border: 1px solid #ddd;
+    padding: 12px;
+    margin: 20px 0;
+}
+.message {
+    padding: 12px;
+    margin: 10px 0;
+    border-radius: 10px;
+}
+.user { background: #e0e7ff; }
+.bot { background: #dcfce7; }
+button, input, select {
+    padding: 12px;
+    margin: 5px 0;
+    border-radius: 8px;
+}
+button {
+    cursor: pointer;
+    border: none;
+    background: #333;
+    color: white;
+}
+input { width: 65%; }
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>AI Customer Support</h1>
+<p>Talk to your multilingual AI assistant.</p>
+
+<select id="language">
+    <option value="en-IN">English</option>
+    <option value="hi-IN">Hindi</option>
+    <option value="te-IN">Telugu</option>
+</select>
+
+<div id="chat"></div>
+
+<input id="message"
+       placeholder="Ask about your order...">
+
+<button onclick="sendMessage()">Send</button>
+
+<br><br>
+
+<button onclick="startVoice()">🎙 Start Speaking</button>
+<button onclick="stopVoice()">Stop Listening</button>
+
+<p id="status">Ready to help!</p>
+
+</div>
+
+<script>
+let history = [];
+let recognition = null;
+
+const chat = document.getElementById("chat");
+const message = document.getElementById("message");
+const status = document.getElementById("status");
+
+function addMessage(text, sender) {
+    const div = document.createElement("div");
+    div.className = "message " + sender;
+    div.textContent = text;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+}
+
+async function sendMessage() {
+    const text = message.value.trim();
+
+    if (!text) return;
+
+    message.value = "";
+    addMessage("You: " + text, "user");
+
+    status.textContent = "AI is thinking...";
+
+    try {
+        const response = await fetch("/chat", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                message: text,
+                history: history
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Request failed");
+        }
+
+        const reply = data.reply;
+
+        addMessage("AI: " + reply, "bot");
+
+        history.push(
+            { role: "user", content: text },
+            { role: "assistant", content: reply }
+        );
+
+        history = history.slice(-10);
+
+        speak(reply);
+
+        status.textContent = "Ready!";
+
+    } catch (error) {
+        status.textContent = error.message;
+    }
+}
+
+function speak(text) {
+    if (!("speechSynthesis" in window)) return;
+
+    speechSynthesis.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(text);
+
+    const lang = document.getElementById("language").value;
+
+    utterance.lang = lang;
+    utterance.rate = 1;
+
+    speechSynthesis.speak(utterance);
+}
+
+function startVoice() {
+
+    const SpeechRecognition =
+        window.SpeechRecognition ||
+        window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+        status.textContent =
+            "Speech recognition is unavailable. Try Chrome.";
+        return;
+    }
+
+    if (recognition) recognition.stop();
+
+    recognition = new SpeechRecognition();
+
+    recognition.lang =
+        document.getElementById("language").value;
+
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+        status.textContent = "Listening...";
+    };
+
+    recognition.onresult = (event) => {
+        message.value =
+            event.results[0][0].transcript;
+
+        sendMessage();
+    };
+
+    recognition.onerror = (event) => {
+        status.textContent = "Voice error: " + event.error;
+    };
+
+    recognition.onend = () => {
+        if (status.textContent === "Listening...") {
+            status.textContent = "Ready!";
+        }
+    };
+
+    recognition.start();
+}
+
+function stopVoice() {
+    if (recognition) recognition.stop();
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    status.textContent = "Stopped.";
+}
+
+message.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") sendMessage();
+});
+</script>
+</body>
+</html>
